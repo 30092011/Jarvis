@@ -28,7 +28,7 @@ button:hover{background:#4fd8ff22}
 const CONFIG = {
   CLIENT_ID: "INCOLLA_QUI_IL_TUO_CLIENT_ID",   // serve solo per Gmail
   CITTA: "Roma",
-  MODELLI: ["gemini-3.6-flash","gemini-3.5-flash-lite","gemini-2.5-flash"],  // modelli AI gratuiti, provati in ordine                                // città del meteo di default
+  MODELLI: ["gemini-flash-latest","gemini-3.5-flash","gemini-2.5-flash","gemini-flash-lite-latest","gemini-3.5-flash-lite"],  // modelli AI gratuiti, provati in ordine                                // città del meteo di default
   CONTATTI: {                                   // per le bozze: "nome": "email"
     // "mario": "mario.rossi@gmail.com",
   }
@@ -194,12 +194,11 @@ async function trovaModelli(k){
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=' + k);
     if(r.ok){
       const j = await r.json();
-      const ok = (j.models || [])
-        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && !/image|tts|live|audio|embed|robotics|computer|vision|learnlm/.test(m.name))
-        .map(m => m.name.replace('models/', ''));
-      const pr = n => /flash/.test(n) && !/lite/.test(n) ? 0 : /flash/.test(n) ? 1 : 2;
-      ok.sort((a, b) => pr(a) - pr(b) || b.localeCompare(a, undefined, {numeric:true}));
-      if(ok.length) modelli = ok.slice(0, 6);
+      const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace('models/', ''));
+      const pref = CONFIG.MODELLI.filter(n => ok.includes(n));
+      const altri = ok.filter(n => /^gemini-[\d.]+-flash(-lite)?$/.test(n) && !pref.includes(n)).sort((x, y) => y.localeCompare(x, undefined, {numeric:true}));
+      const tutti = pref.concat(altri).slice(0, 6);
+      if(tutti.length) modelli = tutti;
     }
   }catch(e){}
   return modelli || CONFIG.MODELLI;
@@ -214,9 +213,10 @@ async function chiediAI(q){
     contents: hist, generationConfig:{maxOutputTokens:1000}});
   const lista = await trovaModelli(k);
   const KO = [404, 429, 500, 503];
-  let r;
+  let r, ultimo;
   for(let giro = 0; giro < 3; giro++){
     for(const m of lista){
+      ultimo = m;
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`, {method:'POST', headers:{'Content-Type':'application/json'}, body});
       if(!KO.includes(r.status)) break;
     }
@@ -225,9 +225,11 @@ async function chiediAI(q){
   }
   if(!r.ok){
     hist.pop();
+    const tx = await r.text(); let msg = tx.slice(0, 150); try{ msg = JSON.parse(tx).error.message; }catch(e){}
+    log('ERRORE', r.status + ' [' + ultimo + '] ' + String(msg).slice(0, 220));
     if(r.status === 503 || r.status === 429) return speak('I server di Google sono sovraccarichi in questo momento. Riprova tra qualche istante, signore.');
     if(r.status === 400 || r.status === 403) return speak('La chiave AI non sembra valida. Premi Chiave AI e inseriscila di nuovo.');
-    if(r.status === 404) return speak('Non trovo nessun modello AI disponibile con questa chiave.');
+    if(r.status === 404) return speak('Non riesco a usare i modelli AI. Leggi l\'errore scritto sullo schermo.');
     throw new Error('il servizio AI ha risposto ' + r.status);
   }
   const j = await r.json();
