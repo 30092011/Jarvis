@@ -187,7 +187,23 @@ async function run(c){
   return chiediAI(c);
 }
 
-let hist = [];
+let hist = [], modelli = null;
+async function trovaModelli(k){
+  if(modelli) return modelli;
+  try{
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=' + k);
+    if(r.ok){
+      const j = await r.json();
+      const ok = (j.models || [])
+        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && !/image|tts|live|audio|embed|robotics|computer|vision|learnlm/.test(m.name))
+        .map(m => m.name.replace('models/', ''));
+      const pr = n => /flash/.test(n) && !/lite/.test(n) ? 0 : /flash/.test(n) ? 1 : 2;
+      ok.sort((a, b) => pr(a) - pr(b) || b.localeCompare(a, undefined, {numeric:true}));
+      if(ok.length) modelli = ok.slice(0, 6);
+    }
+  }catch(e){}
+  return modelli || CONFIG.MODELLI;
+}
 async function chiediAI(q){
   const k = localStorage.getItem('aikey');
   if(!k) return speak('Per rispondere a qualsiasi domanda mi serve la chiave AI. Premi il pulsante Chiave AI.');
@@ -196,10 +212,11 @@ async function chiediAI(q){
   const body = JSON.stringify({
     systemInstruction:{parts:[{text:'Sei Jarvis, assistente vocale personale elegante e un po\' ironico. Rispondi sempre in italiano, in modo breve (massimo 3 frasi), senza elenchi, markdown o emoji, perché la risposta viene letta ad alta voce. Chiama l\'utente "signore".'}]},
     contents: hist, generationConfig:{maxOutputTokens:1000}});
+  const lista = await trovaModelli(k);
   const KO = [404, 429, 500, 503];
   let r;
   for(let giro = 0; giro < 3; giro++){
-    for(const m of CONFIG.MODELLI){
+    for(const m of lista){
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`, {method:'POST', headers:{'Content-Type':'application/json'}, body});
       if(!KO.includes(r.status)) break;
     }
@@ -209,6 +226,8 @@ async function chiediAI(q){
   if(!r.ok){
     hist.pop();
     if(r.status === 503 || r.status === 429) return speak('I server di Google sono sovraccarichi in questo momento. Riprova tra qualche istante, signore.');
+    if(r.status === 400 || r.status === 403) return speak('La chiave AI non sembra valida. Premi Chiave AI e inseriscila di nuovo.');
+    if(r.status === 404) return speak('Non trovo nessun modello AI disponibile con questa chiave.');
     throw new Error('il servizio AI ha risposto ' + r.status);
   }
   const j = await r.json();
