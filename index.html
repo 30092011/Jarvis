@@ -90,29 +90,37 @@ function log(who, txt){
 
 /* ---------- Voce ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec, on = false, busy = false, awake = false, ignoreUntil = 0, sleepT;
+let rec, on = false, busy = false, awake = false, ignoreUntil = 0, sleepT, pausa = false, ultima = '', spkId = 0;
 const lbl = () => !on ? ['idle','STANDBY'] : awake ? ['listening','IN ASCOLTO'] : ['listening','DORMO · di\' «Jarvis sveglia»'];
 function refresh(){ const [a,b] = lbl(); setState(a,b); }
 function resetSleep(){ clearTimeout(sleepT); sleepT = setTimeout(() => { awake = false; refresh(); }, WAKE ? 60000 : 90000); }
 function speak(txt){
   log('JARVIS', txt);
+  ultima = txt; pausa = true; const id = ++spkId;
+  try{ rec && rec.abort(); }catch(e){}
   return new Promise(res => {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(txt); u.lang = 'it-IT'; u.rate = 1.02;
     const v = speechSynthesis.getVoices().find(v => v.lang.startsWith('it')); if(v) u.voice = v;
     u.onstart = () => setState('speaking','PARLO');
-    u.onend = u.onerror = () => { ignoreUntil = Date.now() + 900; refresh(); res(); };
+    u.onend = u.onerror = () => {
+      if(id !== spkId){ res(); return; }
+      pausa = false; ignoreUntil = Date.now() + 1200; refresh();
+      if(on) setTimeout(() => { try{ rec.start(); }catch(e){} }, 300);
+      res();
+    };
     speechSynthesis.speak(u);
   });
 }
 function startRec(){
   rec = new SR(); rec.lang = 'it-IT'; rec.continuous = true; rec.interimResults = false;
   rec.onresult = e => {
+    if(pausa) return;
     for(let i = e.resultIndex; i < e.results.length; i++){
       if(e.results[i].isFinal && !busy) handle(e.results[i][0].transcript.trim());
     }
   };
-  rec.onend = () => { if(on){ try{ rec.start(); }catch(e){} } };
+  rec.onend = () => { if(on && !pausa){ try{ rec.start(); }catch(e){} } };
   rec.onerror = e => { if(e.error === 'not-allowed' || e.error === 'service-not-allowed'){ on = false; $('go').textContent = 'ATTIVA'; refresh(); $('heard').textContent = 'Premi ATTIVA e consenti il microfono.'; } };
   rec.start();
 }
@@ -134,7 +142,9 @@ $('aik').onclick = () => {
 };
 
 async function handle(raw){
-  if(Date.now() < ignoreUntil) return;
+  if(Date.now() < ignoreUntil || pausa) return;
+  const norm = t => t.toLowerCase().replace(/[^a-zàèéìòù0-9 ]/g, '').trim();
+  if(raw.length > 6 && norm(ultima).includes(norm(raw))) return;
   $('heard').textContent = '🎤 ' + raw;
   const w = raw.match(/(jarvis|giarvis|garvis|zarvis)[,.!?\s]*(.*)/i);
   const cmd = (w ? w[2] : raw).toLowerCase().replace(/[.,!?]/g,'').trim();
