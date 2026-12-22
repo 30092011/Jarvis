@@ -116,6 +116,14 @@ function cicla(chiave, lista, def, nome){
 }
 $('tnb').onclick = () => cicla('tono', TONI, CONFIG.TONO, 'tono');
 $('vlb').onclick = () => cicla('vel', VEL, CONFIG.VELOCITA, 'velocità');
+function fascia(){
+  const h = +new Intl.DateTimeFormat('it-IT', {timeZone:'Europe/Rome', hour:'numeric', hourCycle:'h23'}).format(new Date());
+  return h >= 6 && h < 12 ? 'mattina' : h >= 12 && h < 18 ? 'pomeriggio' : 'sera';
+}
+const SALUTI = {mattina:'Buongiorno signore, ha riposato bene?', pomeriggio:'Buon pomeriggio signore.', sera:'Buonasera signore, è andato tutto bene oggi?'};
+const fr = p => new RegExp('(?:(?:^|\\s)[èe]|papin\\w*(?:\\s+[èe])?)\\s+' + p, 'i');
+const FRASI = {mattina: fr('sveglio'), pomeriggio: fr('pronto'), sera: fr('riposato')};
+function saluto(){ return SALUTI[fascia()]; }
 function speak(txt){
   log('JARVIS', txt);
   ultima = txt; pausa = true; const id = ++spkId;
@@ -150,7 +158,7 @@ async function activate(){
   if(!SR){ $('heard').textContent = 'Usa Google Chrome o Microsoft Edge: questo browser non supporta il riconoscimento vocale.'; return; }
   on = true; awake = WAKE; $('go').textContent = 'DISATTIVA';
   await initMic(); startRec(); refresh();
-  if(WAKE){ resetSleep(); speak('Eccomi, signore. Dimmi pure.'); }
+  if(WAKE){ resetSleep(); speak(saluto()); }
   else $('heard').textContent = "In attesa: di' «Jarvis sveglia»";
 }
 $('go').onclick = () => {
@@ -173,6 +181,10 @@ async function handle(raw){
   const w = raw.match(/(jarvis|giarvis|garvis|zarvis)[,.!?\s]*(.*)/i);
   const cmd = (w ? w[2] : raw).toLowerCase().replace(/[.,!?]/g,'').trim();
   if(!awake){
+    if(FRASI[fascia()].test(raw)){
+      awake = true; resetSleep(); refresh(); busy = true;
+      await speak(saluto()); busy = false; return;
+    }
     if(w && /^(sveglia|svegliati|risvegliati|ci sei)/.test(cmd)){
       awake = true; resetSleep(); refresh(); busy = true;
       await speak('Eccomi, signore. Dimmi pure.'); busy = false;
