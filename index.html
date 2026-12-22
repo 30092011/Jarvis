@@ -21,13 +21,15 @@ button:hover{background:#4fd8ff22}
 <div id="log"></div>
 <div id="bot">
   <div id="heard">Premi ATTIVA, poi di' «Jarvis sveglia»</div>
-  <button id="go">ATTIVA</button><button id="gmb">COLLEGA GMAIL</button><button id="aik">CHIAVE AI</button>
+  <button id="go">ATTIVA</button><button id="gmb">COLLEGA GMAIL</button><button id="aik">CHIAVE AI</button><button id="vcb">VOCE</button><button id="tnb">TONO</button><button id="vlb">VELOCITÀ</button>
 </div>
 <script>
 /* ====== IMPOSTAZIONI: modifica solo questa parte ====== */
 const CONFIG = {
   CLIENT_ID: "INCOLLA_QUI_IL_TUO_CLIENT_ID",   // serve solo per Gmail
   CITTA: "Roma",
+  TONO: 0.75,        // voce più grave: 0.5 molto grave, 1 normale
+  VELOCITA: 0.95,    // più lento e calmo: 0.8 lento, 1 normale
   MODELLI: ["gemini-flash-latest","gemini-3.5-flash","gemini-2.5-flash","gemini-flash-lite-latest","gemini-3.5-flash-lite"],  // modelli AI gratuiti, provati in ordine                                // città del meteo di default
   CONTATTI: {                                   // per le bozze: "nome": "email"
     // "mario": "mario.rossi@gmail.com",
@@ -94,14 +96,34 @@ let rec, on = false, busy = false, awake = false, ignoreUntil = 0, sleepT, pausa
 const lbl = () => !on ? ['idle','STANDBY'] : awake ? ['listening','IN ASCOLTO'] : ['listening','DORMO · di\' «Jarvis sveglia»'];
 function refresh(){ const [a,b] = lbl(); setState(a,b); }
 function resetSleep(){ clearTimeout(sleepT); sleepT = setTimeout(() => { awake = false; refresh(); }, WAKE ? 60000 : 90000); }
+function vociIt(){ return speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('it')); }
+function voceScelta(){
+  const l = vociIt(), n = localStorage.getItem('voce');
+  return l.find(v => v.name === n) || l.find(v => /cosimo|diego|luca/i.test(v.name)) || l[0];
+}
+$('vcb').onclick = () => {
+  const l = vociIt(); if(!l.length) return speak('Non trovo voci italiane.');
+  const i = (l.indexOf(voceScelta()) + 1) % l.length;
+  localStorage.setItem('voce', l[i].name);
+  speak('Questa è la voce ' + l[i].name.replace(/Microsoft |Google /, '') + '. Ti piace, signore?');
+};
+const TONI = [1, .9, .8, .7, .6, .5], VEL = [1.1, 1, .95, .9, .85, .8];
+function cicla(chiave, lista, def, nome){
+  const cur = +(localStorage.getItem(chiave) || def);
+  let i = lista.findIndex(x => Math.abs(x - cur) < .01); i = (i + 1) % lista.length;
+  localStorage.setItem(chiave, lista[i]);
+  speak('Ecco come suona con ' + nome + ' ' + String(lista[i]).replace('.', ' virgola ') + '. Ti piace, signore?');
+}
+$('tnb').onclick = () => cicla('tono', TONI, CONFIG.TONO, 'tono');
+$('vlb').onclick = () => cicla('vel', VEL, CONFIG.VELOCITA, 'velocità');
 function speak(txt){
   log('JARVIS', txt);
   ultima = txt; pausa = true; const id = ++spkId;
   try{ rec && rec.abort(); }catch(e){}
   return new Promise(res => {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(txt); u.lang = 'it-IT'; u.rate = 1.02;
-    const v = speechSynthesis.getVoices().find(v => v.lang.startsWith('it')); if(v) u.voice = v;
+    const u = new SpeechSynthesisUtterance(txt); u.lang = 'it-IT'; u.rate = +(localStorage.getItem('vel') || CONFIG.VELOCITA); u.pitch = +(localStorage.getItem('tono') || CONFIG.TONO);
+    const v = voceScelta(); if(v) u.voice = v;
     u.onstart = () => setState('speaking','PARLO');
     u.onend = u.onerror = () => {
       if(id !== spkId){ res(); return; }
@@ -138,8 +160,10 @@ $('go').onclick = () => {
 addEventListener('load', () => setTimeout(() => { if(!on) activate(); }, 800));
 $('aik').onclick = () => {
   const k = prompt('Incolla qui la tua chiave Gemini (la trovi su aistudio.google.com):');
-  if(k){ localStorage.setItem('aikey', k.trim()); speak('Chiave salvata.'); }
+  if(k){ localStorage.setItem('aikey', k.trim()); $('aik').textContent = 'CHIAVE AI ✓'; speak('Chiave salvata. Non te la chiederò più.'); }
 };
+if(localStorage.getItem('aikey')) $('aik').textContent = 'CHIAVE AI ✓';
+if(navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
 async function handle(raw){
   if(Date.now() < ignoreUntil || pausa) return;
@@ -267,10 +291,15 @@ async function wiki(q){
 /* ---------- Gmail ---------- */
 let tok = null, tc;
 $('gmb').onclick = () => {
-  if(CONFIG.CLIENT_ID.startsWith('INCOLLA')) return speak('Manca il Client ID di Google nel file jarvis.html.');
+  let cid = localStorage.getItem('clientid') || (CONFIG.CLIENT_ID.startsWith('INCOLLA') ? '' : CONFIG.CLIENT_ID);
+  if(!cid){
+    const v = prompt('Incolla qui il tuo Client ID di Google (finisce con .apps.googleusercontent.com):');
+    if(!v) return;
+    cid = v.trim(); localStorage.setItem('clientid', cid);
+  }
   if(location.protocol === 'file:') return speak('Per Gmail apri Jarvis con avvia-jarvis.bat, non con doppio clic sul file.');
   tc = tc || google.accounts.oauth2.initTokenClient({
-    client_id: CONFIG.CLIENT_ID,
+    client_id: cid,
     scope: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose',
     callback: r => {
       if(r.error) return speak('Collegamento Gmail non riuscito.');
